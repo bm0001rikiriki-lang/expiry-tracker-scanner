@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>สแกนสินค้า · บันทึกวันหมดอายุ</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<style>
+  :root{
+    --bg: #12161d;
+    --surface: #1a2029;
+    --surface-2: #212936;
+    --line: #2b3444;
+    --amber: #f2a93b;
+    --amber-dim: #7a5a22;
+    --green: #4fbf85;
+    --red: #ea5b52;
+    --orange: #ea9b3b;
+    --text: #eef1f6;
+    --muted: #8891a2;
+    --mono: 'IBM Plex Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+    --sans: 'Inter', -apple-system, 'Segoe UI', 'Noto Sans Thai', sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; background:var(--bg); color:var(--text); font-family: var(--sans); -webkit-tap-highlight-color: transparent; }
+  body { padding-bottom: 96px; }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 0 16px; }
+
+  header { padding: 20px 16px 14px; border-bottom: 1px solid var(--line); position: sticky; top:0; background: rgba(18,22,29,0.92); backdrop-filter: blur(6px); z-index: 20; }
+  header .wrap { display:flex; align-items:center; justify-content:space-between; }
+  .brand { display:flex; align-items:center; gap:10px; }
+  .brand-mark { width:34px; height:34px; border-radius:8px; background: linear-gradient(135deg, var(--amber), #c97e1d); display:flex; align-items:center; justify-content:center; font-family: var(--mono); font-weight:700; color:#181206; font-size:15px; }
+  .brand-text h1 { font-size: 15px; margin:0; font-weight:700; letter-spacing:0.2px; }
+  .brand-text p { font-size: 11px; margin:1px 0 0; color:var(--muted); font-family: var(--mono); }
+  .icon-btn { width:36px; height:36px; border-radius:9px; border:1px solid var(--line); background: var(--surface); color: var(--muted); display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:13px; }
+  .icon-btn:active { background: var(--surface-2); }
+
+  .section { padding: 16px 0; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .eyebrow { font-family: var(--mono); font-size:10.5px; letter-spacing:1.5px; text-transform:uppercase; color: var(--amber); margin: 0 0 10px; }
+
+  label.field-label { display:block; font-size:11px; color: var(--muted); margin-bottom:6px; font-family: var(--mono); letter-spacing: 0.3px; }
+  input[type=text], input[type=email], input[type=password], input[type=date], input[type=number], select {
+    width:100%; background:#0e1218; border:1px solid var(--line); border-radius:10px;
+    padding: 12px 12px; color: var(--text); font-size:14.5px; font-family: var(--sans); outline:none;
+  }
+  input:focus, select:focus { border-color: var(--amber); }
+  .row-gap { margin-top: 12px; }
+  .grid-2 { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  .btn { display:flex; align-items:center; justify-content:center; gap:8px; padding: 13px; border-radius: 11px; border:none; cursor:pointer; font-size:14.5px; font-weight:600; font-family: var(--sans); }
+  .btn-primary { background: var(--amber); color:#181206; }
+  .btn-primary:active { background:#dd9a30; }
+  .btn-ghost { background: transparent; border:1px solid var(--line); color: var(--text); }
+  .btn-ghost:active { background: var(--surface-2); }
+  .btn-full { width:100%; }
+  .btn:disabled { opacity:0.45; cursor:not-allowed; }
+  .btn-small { padding: 7px 12px; font-size: 12px; border-radius: 8px; }
+
+  /* Login */
+  #loginScreen { min-height:100vh; display:flex; align-items:center; justify-content:center; padding: 24px 16px; }
+  #loginScreen .card { max-width: 380px; width:100%; }
+  #loginScreen h2 { font-size:17px; margin:0 0 4px; }
+  #loginScreen p.sub { font-size:12.5px; color:var(--muted); margin:0 0 18px; }
+  .error-text { font-size:12px; color: var(--red); margin-top:8px; display:none; }
+
+  /* Scanner */
+  #scanCard { text-align:center; }
+  .scan-hero { display:flex; flex-direction:column; align-items:center; gap:14px; padding: 10px 0 4px; }
+  .scan-target { width:100%; aspect-ratio: 1/1; max-width: 300px; border-radius:18px; border:1.5px dashed rgba(242,169,59,0.45); background: #0e1218; display:flex; align-items:center; justify-content:center; position:relative; overflow:hidden; margin: 0 auto; }
+  .scan-target svg { width:52px; height:52px; color: var(--amber-dim); }
+  #reader { width:100%; }
+  #reader video { border-radius:16px; }
+  .laser { position:absolute; left:6%; right:6%; height:2px; background: var(--amber); box-shadow: 0 0 10px 1px var(--amber); animation: sweep 2.1s ease-in-out infinite; top: 8%; }
+  @keyframes sweep { 0%,100% { top: 8%; } 50% { top: 88%; } }
+  .scan-hint { font-size: 12.5px; color: var(--muted); }
+
+  #formCard { display:none; }
+  .found-banner { display:flex; align-items:center; gap:10px; padding: 10px 12px; border-radius:10px; background: rgba(79,191,133,0.08); border:1px solid rgba(79,191,133,0.3); margin-bottom:14px; }
+  .found-banner.warn { background: rgba(242,169,59,0.08); border-color: rgba(242,169,59,0.35); }
+  .found-banner .fb-text { font-size:12px; color: var(--text); line-height:1.4; }
+  .barcode-display { font-family: var(--mono); font-size: 18px; letter-spacing: 2px; color: var(--amber); margin-bottom: 4px; word-break: break-all; }
+  .product-name { font-size: 15px; font-weight:600; margin: 0 0 2px; line-height:1.4; }
+  .product-cat { font-size:11.5px; color: var(--muted); font-family: var(--mono); margin: 0 0 16px; }
+
+  /* List */
+  .lot-item { display:flex; align-items:center; gap:10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .lot-item:last-child { border-bottom:none; }
+  .lot-badge { width:44px; flex-shrink:0; text-align:center; font-family: var(--mono); font-size:15px; font-weight:700; border-radius:9px; padding:6px 0; }
+  .lot-body { flex:1; min-width:0; }
+  .lot-name { font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .lot-meta { font-size:11px; color: var(--muted); font-family: var(--mono); margin-top:2px; }
+  .lot-status { font-size:11px; margin-top:4px; }
+  select.status-select { width:auto; font-size:11px; padding:5px 8px; }
+  .empty-state { text-align:center; padding: 24px 8px; color: var(--muted); font-size:12.5px; }
+
+  .toast { position: fixed; left:50%; bottom:24px; transform: translateX(-50%); background: var(--surface-2); border:1px solid var(--line); color: var(--text); padding: 11px 18px; border-radius: 10px; font-size:13px; z-index: 50; display:flex; align-items:center; gap:8px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); max-width: 90%; }
+  .toast.ok { border-color: rgba(79,191,133,0.4); }
+  .toast.err { border-color: rgba(234,91,82,0.4); }
+
+  .section-title { font-size:12.5px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:0.8px; margin: 0 0 10px; display:flex; align-items:center; justify-content:space-between; }
+  .branch-pill { font-family: var(--mono); font-size:10.5px; padding: 3px 9px; border-radius: 100px; border:1px solid var(--line); color: var(--amber); }
+  #app { display:none; }
+
+  /* Admin panel */
+  #adminCard { display:none; }
+  .tab-row { display:flex; gap:8px; margin-bottom:14px; }
+  .tab-btn { flex:1; padding:9px; border-radius:9px; border:1px solid var(--line); background:var(--surface-2); color:var(--muted); font-size:12.5px; cursor:pointer; font-family:var(--sans); }
+  .tab-btn.active { background:var(--amber); color:#181206; border-color:var(--amber); font-weight:600; }
+  .user-item { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid var(--line); }
+  .user-item:last-child { border-bottom:none; }
+  .user-email { font-size:13px; font-weight:600; }
+  .user-meta { font-size:11px; color:var(--muted); font-family:var(--mono); margin-top:2px; }
+  .role-tag { font-size:10px; padding:2px 7px; border-radius:100px; border:1px solid var(--line); font-family:var(--mono); }
+  .role-tag.hq { color:var(--amber); border-color: rgba(242,169,59,0.4); }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="loginScreen">
+  <div class="card">
+    <h2>เข้าสู่ระบบสแกนสินค้า</h2>
+    <p class="sub">ใช้บัญชีที่แอดมินสร้างให้ (ผูกกับสาขาของคุณ)</p>
+    <label class="field-label">อีเมล</label>
+    <input type="email" id="loginEmail" placeholder="name@company.com">
+    <div class="row-gap">
+      <label class="field-label">รหัสผ่าน</label>
+      <input type="password" id="loginPassword" placeholder="••••••••">
+    </div>
+    <button class="btn btn-primary btn-full row-gap" id="loginBtn">เข้าสู่ระบบ</button>
+    <p class="error-text" id="loginError"></p>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app">
+<header>
+  <div class="wrap">
+    <div class="brand">
+      <div class="brand-mark">▮▯▮</div>
+      <div class="brand-text">
+        <h1>สแกนสินค้าหมดอายุ</h1>
+        <p id="dateLabel">— · —</p>
+      </div>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <span class="branch-pill" id="branchPill">—</span>
+      <button class="icon-btn" id="adminToggleBtn" title="จัดการผู้ใช้" style="display:none;">👤</button>
+      <button class="icon-btn" id="logoutBtn" title="ออกจากระบบ">⏻</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <div class="section" id="scanCard">
+    <div class="card">
+      <p class="eyebrow">สแกนบาร์โค้ด</p>
+      <div class="scan-hero">
+        <div class="scan-target" id="scanTarget">
+          <svg id="scanIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <div id="reader" style="display:none;"></div>
+        </div>
+        <p class="scan-hint" id="scanHint">แตะปุ่มด้านล่างเพื่อเปิดกล้องแล้วส่องบาร์โค้ดสินค้า</p>
+        <button class="btn btn-primary btn-full" id="scanBtn">เปิดกล้องสแกน</button>
+        <button class="btn btn-ghost btn-full" id="manualBtn">กรอกบาร์โค้ดเอง</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="section" id="formCard">
+    <div class="card">
+      <p class="eyebrow">บันทึกรายการ</p>
+      <div id="foundBanner"></div>
+      <div class="barcode-display" id="barcodeOut">—</div>
+
+      <label class="field-label">ประเภทสินค้า</label>
+      <select id="typeInput">
+        <option value="NON_F_B">ไม่ใช่อาหาร (NON F&amp;B)</option>
+        <option value="F_B">อาหาร (F&amp;B)</option>
+      </select>
+
+      <div class="row-gap">
+        <label class="field-label">ชื่อสินค้า</label>
+        <input type="text" id="nameInput" placeholder="ชื่อสินค้า">
+      </div>
+      <div class="row-gap">
+        <label class="field-label">หมวดสินค้า</label>
+        <input type="text" id="catInput" placeholder="หมวดสินค้า">
+      </div>
+      <div class="row-gap">
+        <label class="field-label">Lot / Batch (ถ้ามี)</label>
+        <input type="text" id="lotInput" placeholder="เลข Lot">
+      </div>
+      <div class="grid-2 row-gap">
+        <div>
+          <label class="field-label">วันที่ผลิต</label>
+          <input type="date" id="producedInput">
+        </div>
+        <div>
+          <label class="field-label">วันหมดอายุ</label>
+          <input type="date" id="expiryInput">
+        </div>
+      </div>
+      <div class="row-gap">
+        <label class="field-label">จำนวนนับ</label>
+        <input type="number" id="qtyInput" placeholder="0" min="0">
+      </div>
+      <button class="btn btn-primary btn-full row-gap" id="saveRecordBtn">บันทึกรายการ</button>
+      <button class="btn btn-ghost btn-full row-gap" id="cancelFormBtn">ยกเลิก</button>
+    </div>
+  </div>
+
+  <div class="section" id="adminCard">
+    <div class="card">
+      <p class="eyebrow">จัดการผู้ใช้ (HQ Admin)</p>
+      <label class="field-label">อีเมล</label>
+      <input type="email" id="newUserEmail" placeholder="name@company.com">
+      <div class="row-gap">
+        <label class="field-label">รหัสผ่านตั้งต้น</label>
+        <input type="text" id="newUserPassword" placeholder="อย่างน้อย 6 ตัวอักษร">
+      </div>
+      <div class="row-gap">
+        <label class="field-label">ชื่อ-นามสกุล</label>
+        <input type="text" id="newUserName" placeholder="ชื่อผู้ใช้">
+      </div>
+      <div class="grid-2 row-gap">
+        <div>
+          <label class="field-label">บทบาท</label>
+          <select id="newUserRole">
+            <option value="branch">พนักงานสาขา</option>
+            <option value="hq_admin">HQ Admin</option>
+          </select>
+        </div>
+        <div id="newUserBranchWrap">
+          <label class="field-label">สาขา</label>
+          <select id="newUserBranch"></select>
+        </div>
+      </div>
+      <button class="btn btn-primary btn-full row-gap" id="createUserBtn">สร้างบัญชีผู้ใช้</button>
+      <p class="error-text" id="createUserError"></p>
+
+      <p class="eyebrow row-gap" style="margin-top:22px;">รายชื่อผู้ใช้ทั้งหมด</p>
+      <div id="userList"><div class="empty-state">กำลังโหลด…</div></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="card">
+      <div class="section-title">
+        <span>รายการล่าสุด <span id="lotCount"></span></span>
+        <span style="font-family:var(--mono); font-size:10px; color:var(--green);" id="liveDot">● เรียลไทม์</span>
+      </div>
+      <div id="lotList"><div class="empty-state">กำลังโหลด…</div></div>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<script>
+(function(){
+  const SUPABASE_URL = "https://bknjmfmfaunsteqloleg.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_bt3yBSFGXYjNw1-2JfclOQ_q1dUN2fs";
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  const els = {
+    loginScreen: document.getElementById('loginScreen'),
+    app: document.getElementById('app'),
+    loginEmail: document.getElementById('loginEmail'),
+    loginPassword: document.getElementById('loginPassword'),
+    loginBtn: document.getElementById('loginBtn'),
+    loginError: document.getElementById('loginError'),
+    logoutBtn: document.getElementById('logoutBtn'),
+    branchPill: document.getElementById('branchPill'),
+    dateLabel: document.getElementById('dateLabel'),
+    scanBtn: document.getElementById('scanBtn'),
+    manualBtn: document.getElementById('manualBtn'),
+    scanHint: document.getElementById('scanHint'),
+    scanTarget: document.getElementById('scanTarget'),
+    scanIcon: document.getElementById('scanIcon'),
+    reader: document.getElementById('reader'),
+    formCard: document.getElementById('formCard'),
+    scanCard: document.getElementById('scanCard'),
+    foundBanner: document.getElementById('foundBanner'),
+    barcodeOut: document.getElementById('barcodeOut'),
+    typeInput: document.getElementById('typeInput'),
+    nameInput: document.getElementById('nameInput'),
+    catInput: document.getElementById('catInput'),
+    lotInput: document.getElementById('lotInput'),
+    producedInput: document.getElementById('producedInput'),
+    expiryInput: document.getElementById('expiryInput'),
+    qtyInput: document.getElementById('qtyInput'),
+    saveRecordBtn: document.getElementById('saveRecordBtn'),
+    cancelFormBtn: document.getElementById('cancelFormBtn'),
+    lotList: document.getElementById('lotList'),
+    lotCount: document.getElementById('lotCount'),
+    adminToggleBtn: document.getElementById('adminToggleBtn'),
+    adminCard: document.getElementById('adminCard'),
+    newUserEmail: document.getElementById('newUserEmail'),
+    newUserPassword: document.getElementById('newUserPassword'),
+    newUserName: document.getElementById('newUserName'),
+    newUserRole: document.getElementById('newUserRole'),
+    newUserBranch: document.getElementById('newUserBranch'),
+    newUserBranchWrap: document.getElementById('newUserBranchWrap'),
+    createUserBtn: document.getElementById('createUserBtn'),
+    createUserError: document.getElementById('createUserError'),
+    userList: document.getElementById('userList'),
+  };
+
+  let profile = null;
+  let thresholds = [];
+  let html5Qr = null, scanning = false;
+  let realtimeChannel = null;
+
+  function toast(msg, type){
+    const t = document.createElement('div');
+    t.className = 'toast ' + (type || '');
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 2600);
+  }
+  function escapeHtml(s){ const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+  function fmtDate(d){
+    const dt = new Date();
+    return dt.toLocaleDateString('th-TH', { day:'2-digit', month:'short', year:'numeric' });
+  }
+
+  // ---- Auth ----
+  els.loginBtn.addEventListener('click', async () => {
+    els.loginError.style.display = 'none';
+    const email = els.loginEmail.value.trim();
+    const password = els.loginPassword.value;
+    if (!email || !password){ els.loginError.textContent = 'กรอกอีเมลและรหัสผ่าน'; els.loginError.style.display='block'; return; }
+    els.loginBtn.disabled = true; els.loginBtn.textContent = 'กำลังเข้าสู่ระบบ…';
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    els.loginBtn.disabled = false; els.loginBtn.textContent = 'เข้าสู่ระบบ';
+    if (error){ els.loginError.textContent = 'เข้าสู่ระบบไม่สำเร็จ: ' + error.message; els.loginError.style.display='block'; return; }
+    await boot();
+  });
+
+  els.logoutBtn.addEventListener('click', async () => {
+    await sb.auth.signOut();
+    if (realtimeChannel) sb.removeChannel(realtimeChannel);
+    els.app.style.display = 'none';
+    els.loginScreen.style.display = 'flex';
+  });
+
+  async function boot(){
+    const { data: { user } } = await sb.auth.getUser();
+    if (!user){ els.loginScreen.style.display = 'flex'; els.app.style.display = 'none'; return; }
+
+    const { data: prof, error: profErr } = await sb.from('profiles').select('*').eq('id', user.id).single();
+    if (profErr || !prof){
+      toast('ไม่พบโปรไฟล์ผู้ใช้ ติดต่อแอดมิน', 'err');
+      await sb.auth.signOut();
+      return;
+    }
+    profile = prof;
+
+    if (profile.role !== 'hq_admin' && !profile.branch_code){
+      toast('บัญชีนี้ยังไม่ถูกผูกสาขา ติดต่อแอดมิน', 'err');
+      await sb.auth.signOut();
+      return;
+    }
+
+    const { data: th } = await sb.from('notification_thresholds').select('*').order('days_remaining', { ascending: true });
+    thresholds = th || [];
+
+    els.branchPill.textContent = profile.role === 'hq_admin' ? 'HQ ADMIN · เห็นทุกสาขา' : profile.branch_code;
+    els.dateLabel.textContent = new Date().toLocaleDateString('th-TH', { day:'2-digit', month:'long', year:'numeric' }) + ' · ' + (profile.full_name || user.email);
+
+    els.loginScreen.style.display = 'none';
+    els.app.style.display = 'block';
+
+    if (profile.role === 'hq_admin'){
+      els.adminToggleBtn.style.display = 'flex';
+      await loadBranchOptions();
+    }
+
+    await loadLots();
+    subscribeRealtime();
+  }
+
+  sb.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_OUT'){
+      els.app.style.display = 'none';
+      els.loginScreen.style.display = 'flex';
+    }
+  });
+
+  // ---- Product lookup ----
+  async function lookupProduct(barcode){
+    const { data } = await sb.from('products_master').select('*').eq('barcode', barcode).maybeSingle();
+    return data || null;
+  }
+
+  function openForm(barcode, product){
+    els.barcodeOut.textContent = barcode || '(กรอกเอง)';
+    if (product){
+      els.foundBanner.innerHTML = `<div class="found-banner"><div class="fb-text">พบสินค้านี้ในฐานข้อมูล — ตรวจสอบชื่อ/หมวดหมู่แล้วกรอกวันหมดอายุกับจำนวน</div></div>`;
+      els.nameInput.value = product.product_name || '';
+      els.catInput.value = product.category_lv2_name || product.category_lv1_name || '';
+      els.typeInput.value = product.product_type || 'NON_F_B';
+    } else {
+      els.foundBanner.innerHTML = `<div class="found-banner warn"><div class="fb-text">ไม่พบสินค้านี้ในฐานข้อมูล — กรุณากรอกชื่อและหมวดสินค้าด้วยตนเอง</div></div>`;
+      els.nameInput.value = '';
+      els.catInput.value = '';
+      els.typeInput.value = 'NON_F_B';
+    }
+    els.lotInput.value = '';
+    els.producedInput.value = '';
+    els.expiryInput.value = '';
+    els.qtyInput.value = '';
+    els.formCard.style.display = 'block';
+    els.formCard.scrollIntoView({ behavior:'smooth', block:'start' });
+  }
+
+  async function stopScanner(){
+    if (html5Qr && scanning){ try { await html5Qr.stop(); } catch(e){} try { html5Qr.clear(); } catch(e){} }
+    scanning = false;
+    els.reader.style.display = 'none';
+    els.scanIcon.style.display = 'block';
+  }
+
+  els.scanBtn.addEventListener('click', async () => {
+    if (scanning) return;
+    els.scanHint.textContent = 'กำลังเปิดกล้อง…';
+    els.reader.style.display = 'block';
+    els.scanIcon.style.display = 'none';
+    const laser = document.createElement('div');
+    laser.className = 'laser';
+    els.scanTarget.appendChild(laser);
+    try {
+      html5Qr = new Html5Qrcode("reader", {
+        formatsToSupport: [
+          Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8,
+          Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E,
+          Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.CODE_39,
+          Html5QrcodeSupportedFormats.ITF, Html5QrcodeSupportedFormats.QR_CODE
+        ], verbose: false
+      });
+      const config = {
+        fps: 12,
+        qrbox: (vw, vh) => { const m = Math.min(vw, vh); const w = Math.floor(m*0.82); return { width: w, height: Math.floor(w*0.45) }; },
+        aspectRatio: 1.0
+      };
+      await html5Qr.start({ facingMode: "environment" }, config, (decodedText) => {
+        if (!scanning) return;
+        scanning = false;
+        navigator.vibrate && navigator.vibrate(80);
+        stopScanner().then(async () => {
+          laser.remove();
+          els.scanHint.textContent = 'แตะปุ่มด้านล่างเพื่อเปิดกล้องแล้วส่องบาร์โค้ดสินค้า';
+          const code = decodedText.trim();
+          const product = await lookupProduct(code);
+          openForm(code, product);
+        });
+      }, () => {});
+      scanning = true;
+      els.scanHint.textContent = 'ส่องกล้องให้บาร์โค้ดอยู่ในกรอบ ห่างสัก 10-15 ซม.';
+    } catch(err){
+      laser.remove();
+      els.reader.style.display = 'none';
+      els.scanIcon.style.display = 'block';
+      els.scanHint.textContent = 'เปิดกล้องไม่สำเร็จ — อาจไม่ได้อนุญาตสิทธิ์กล้อง หรืออุปกรณ์ไม่รองรับ';
+      toast('เปิดกล้องไม่ได้: ' + (err && err.message ? err.message : err), 'err');
+    }
+  });
+
+  els.manualBtn.addEventListener('click', async () => {
+    const code = prompt('กรอกบาร์โค้ดสินค้า');
+    if (code && code.trim()){
+      const product = await lookupProduct(code.trim());
+      openForm(code.trim(), product);
+    }
+  });
+
+  els.cancelFormBtn.addEventListener('click', () => {
+    els.formCard.style.display = 'none';
+    els.scanCard.scrollIntoView({ behavior:'smooth', block:'start' });
+  });
+
+  els.saveRecordBtn.addEventListener('click', async () => {
+    const name = els.nameInput.value.trim();
+    const category = els.catInput.value.trim();
+    const expiry = els.expiryInput.value;
+    const produced = els.producedInput.value || null;
+    const qty = els.qtyInput.value;
+    const barcode = els.barcodeOut.textContent.trim();
+    const lot = els.lotInput.value.trim() || null;
+    const ptype = els.typeInput.value;
+
+    if (!name){ toast('กรุณากรอกชื่อสินค้า', 'err'); return; }
+    if (!expiry){ toast('กรุณาเลือกวันหมดอายุ', 'err'); return; }
+    if (qty === '' || isNaN(qty)){ toast('กรุณากรอกจำนวนนับ', 'err'); return; }
+
+    const branchCode = profile.role === 'hq_admin' ? (prompt('กรอกรหัสสาขา (HQ admin):') || '').trim() : profile.branch_code;
+    if (!branchCode){ toast('ไม่พบรหัสสาขา', 'err'); return; }
+
+    els.saveRecordBtn.disabled = true;
+    els.saveRecordBtn.textContent = 'กำลังบันทึก…';
+
+    const { error } = await sb.from('expiry_lots').insert({
+      branch_code: branchCode,
+      barcode: barcode === '(กรอกเอง)' ? null : barcode,
+      product_name: name,
+      category: category || null,
+      product_type: ptype,
+      lot_number: lot,
+      qty: Number(qty),
+      produced_date: produced,
+      expiry_date: expiry,
+      status: 'ยังไม่ดำเนินการ',
+      scanned_by: profile.id
+    });
+
+    els.saveRecordBtn.disabled = false;
+    els.saveRecordBtn.textContent = 'บันทึกรายการ';
+
+    if (error){
+      toast('บันทึกไม่สำเร็จ: ' + error.message, 'err');
+      return;
+    }
+    toast('บันทึกลง Supabase แล้ว', 'ok');
+    els.formCard.style.display = 'none';
+    els.scanCard.scrollIntoView({ behavior:'smooth', block:'start' });
+  });
+
+  // ---- Lot list + realtime ----
+  function badgeColor(daysRemaining){
+    if (daysRemaining == null) return { bg:'rgba(136,145,162,0.15)', fg:'var(--muted)' };
+    for (const t of thresholds){
+      if (daysRemaining <= t.days_remaining){
+        return { bg: (t.color||'#8891a2') + '22', fg: t.color || 'var(--muted)' };
+      }
+    }
+    return { bg:'rgba(79,191,133,0.12)', fg:'var(--green)' };
+  }
+
+  function renderLots(rows){
+    els.lotCount.textContent = rows.length ? '(' + rows.length + ')' : '';
+    if (!rows.length){
+      els.lotList.innerHTML = '<div class="empty-state">ยังไม่มีรายการที่บันทึก</div>';
+      return;
+    }
+    els.lotList.innerHTML = rows.map(r => {
+      const days = r.expiry_date ? Math.floor((new Date(r.expiry_date) - new Date(new Date().toDateString())) / 86400000) : null;
+      const c = badgeColor(days);
+      return `
+      <div class="lot-item">
+        <div class="lot-badge" style="background:${c.bg}; color:${c.fg};">${days != null ? days : '-'}<br><span style="font-size:8px; font-weight:400;">วัน</span></div>
+        <div class="lot-body">
+          <div class="lot-name">${escapeHtml(r.product_name)}</div>
+          <div class="lot-meta">${r.branch_code} · ${r.barcode || 'ไม่มีบาร์โค้ด'} · หมดอายุ ${r.expiry_date || '-'} · จำนวน ${r.qty}</div>
+          <div class="lot-status">
+            <select class="status-select" data-id="${r.id}">
+              ${['ยังไม่ดำเนินการ','รอเอกสารขอลดราคา','เสนอลดราคาแล้ว/รออนุมัติ','อนุมัติแล้ว','ดำเนินการแล้ว','ปิดรายการ'].map(s =>
+                `<option value="${s}" ${s===r.status?'selected':''}>${s}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+    els.lotList.querySelectorAll('.status-select').forEach(sel => {
+      sel.addEventListener('change', async (e) => {
+        const id = e.target.dataset.id;
+        const { error } = await sb.from('expiry_lots').update({ status: e.target.value }).eq('id', id);
+        if (error) toast('เปลี่ยนสถานะไม่สำเร็จ: ' + error.message, 'err');
+        else toast('อัพเดทสถานะแล้ว', 'ok');
+      });
+    });
+  }
+
+  async function loadLots(){
+    const { data, error } = await sb.from('expiry_lots').select('*').order('expiry_date', { ascending: true }).limit(100);
+    if (error){ els.lotList.innerHTML = '<div class="empty-state">โหลดข้อมูลไม่สำเร็จ</div>'; return; }
+    renderLots(data || []);
+  }
+
+  function subscribeRealtime(){
+    if (realtimeChannel) sb.removeChannel(realtimeChannel);
+    realtimeChannel = sb.channel('expiry_lots_changes')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'expiry_lots' }, () => {
+        loadLots();
+      })
+      .subscribe();
+  }
+
+  // ---- Admin panel (HQ admin only) ----
+  let showingAdmin = false;
+
+  els.adminToggleBtn.addEventListener('click', () => {
+    showingAdmin = !showingAdmin;
+    els.adminCard.style.display = showingAdmin ? 'block' : 'none';
+    els.scanCard.style.display = showingAdmin ? 'none' : 'block';
+    els.formCard.style.display = 'none';
+    document.querySelector('.section:has(#lotList)').style.display = showingAdmin ? 'none' : 'block';
+    if (showingAdmin){ loadUsers(); }
+  });
+
+  els.newUserRole.addEventListener('change', () => {
+    els.newUserBranchWrap.style.display = els.newUserRole.value === 'hq_admin' ? 'none' : 'block';
+  });
+
+  async function loadBranchOptions(){
+    const { data } = await sb.from('branches').select('*').order('branch_name');
+    els.newUserBranch.innerHTML = (data || []).map(b => `<option value="${b.branch_code}">${b.branch_code} · ${escapeHtml(b.branch_name)}</option>`).join('');
+  }
+
+  async function loadUsers(){
+    const { data, error } = await sb.rpc('list_all_users');
+    if (error){ els.userList.innerHTML = '<div class="empty-state">โหลดรายชื่อไม่สำเร็จ</div>'; return; }
+    if (!data || !data.length){ els.userList.innerHTML = '<div class="empty-state">ยังไม่มีผู้ใช้</div>'; return; }
+    els.userList.innerHTML = data.map(u => `
+      <div class="user-item">
+        <div>
+          <div class="user-email">${escapeHtml(u.email)}</div>
+          <div class="user-meta">${escapeHtml(u.full_name || '')}</div>
+        </div>
+        <span class="role-tag ${u.role === 'hq_admin' ? 'hq' : ''}">${u.role === 'hq_admin' ? 'HQ ADMIN' : (u.branch_code || 'ไม่มีสาขา')}</span>
+      </div>
+    `).join('');
+  }
+
+  els.createUserBtn.addEventListener('click', async () => {
+    els.createUserError.style.display = 'none';
+    const email = els.newUserEmail.value.trim();
+    const password = els.newUserPassword.value;
+    const full_name = els.newUserName.value.trim();
+    const role = els.newUserRole.value;
+    const branch_code = els.newUserBranch.value;
+
+    if (!email || !password || password.length < 6){
+      els.createUserError.textContent = 'กรอกอีเมล และรหัสผ่านอย่างน้อย 6 ตัวอักษร';
+      els.createUserError.style.display = 'block';
+      return;
+    }
+
+    els.createUserBtn.disabled = true; els.createUserBtn.textContent = 'กำลังสร้าง…';
+
+    const { data: { session } } = await sb.auth.getSession();
+    try {
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-create-user`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+          'apikey': SUPABASE_ANON_KEY
+        },
+        body: JSON.stringify({ email, password, full_name, role, branch_code })
+      });
+      const json = await res.json();
+      if (!res.ok){ throw new Error(json.error || 'สร้างผู้ใช้ไม่สำเร็จ'); }
+      toast('สร้างบัญชีผู้ใช้แล้ว', 'ok');
+      els.newUserEmail.value = ''; els.newUserPassword.value = ''; els.newUserName.value = '';
+      await loadUsers();
+    } catch(err){
+      els.createUserError.textContent = err.message;
+      els.createUserError.style.display = 'block';
+    }
+    els.createUserBtn.disabled = false; els.createUserBtn.textContent = 'สร้างบัญชีผู้ใช้';
+  });
+
+  // ---- init ----
+  (async function init(){
+    const { data: { session } } = await sb.auth.getSession();
+    if (session){ await boot(); }
+    else { els.loginScreen.style.display = 'flex'; }
+  })();
+})();
+</script>
+</body>
+</html>
