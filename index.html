@@ -75,6 +75,7 @@
   .laser { position:absolute; left:6%; right:6%; height:2px; background: var(--amber); box-shadow: 0 0 10px 1px var(--amber); animation: sweep 2.1s ease-in-out infinite; top: 8%; }
   @keyframes sweep { 0%,100% { top: 8%; } 50% { top: 88%; } }
   .scan-hint { font-size: 12.5px; color: var(--muted); }
+  .scan-error-box { font-size: 12px; color: var(--red); background: rgba(234,91,82,0.08); border: 1px solid rgba(234,91,82,0.3); border-radius: 10px; padding: 10px 12px; text-align: left; line-height: 1.5; }
 
   #formCard { display:none; }
   .found-banner { display:flex; align-items:center; gap:10px; padding: 10px 12px; border-radius:10px; background: rgba(79,191,133,0.08); border:1px solid rgba(79,191,133,0.3); margin-bottom:14px; }
@@ -164,6 +165,7 @@
           <div id="reader" style="display:none;"></div>
         </div>
         <p class="scan-hint" id="scanHint">แตะปุ่มด้านล่างเพื่อเปิดกล้องแล้วส่องบาร์โค้ดสินค้า</p>
+        <p class="scan-error-box" id="scanErrorBox" style="display:none;"></p>
         <button class="btn btn-primary btn-full" id="scanBtn">เปิดกล้องสแกน</button>
         <button class="btn btn-ghost btn-full" id="manualBtn">กรอกบาร์โค้ดเอง</button>
       </div>
@@ -279,6 +281,7 @@
     scanBtn: document.getElementById('scanBtn'),
     manualBtn: document.getElementById('manualBtn'),
     scanHint: document.getElementById('scanHint'),
+    scanErrorBox: document.getElementById('scanErrorBox'),
     scanTarget: document.getElementById('scanTarget'),
     scanIcon: document.getElementById('scanIcon'),
     reader: document.getElementById('reader'),
@@ -425,8 +428,55 @@
     els.scanIcon.style.display = 'block';
   }
 
+  let lastFacingMode = 'environment';
+
+  async function pickBackCameraId(){
+    try {
+      const cams = await Html5Qrcode.getCameras();
+      if (!cams || !cams.length) return null;
+      const back = cams.find(c => /back|rear|environment|world/i.test(c.label || ''));
+      return (back || cams[cams.length - 1]).id;
+    } catch(e){ return null; }
+  }
+
+  async function startScanning(cameraTarget){
+    html5Qr = new Html5Qrcode("reader", {
+      formatsToSupport: [
+        Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8,
+        Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E,
+        Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.CODE_39,
+        Html5QrcodeSupportedFormats.ITF, Html5QrcodeSupportedFormats.QR_CODE
+      ], verbose: false
+    });
+    const config = {
+      fps: 15,
+      // Wide, short box — better fit for 1D barcodes than a square box.
+      qrbox: (vw, vh) => { const w = Math.floor(Math.min(vw, vh) * 0.9); return { width: w, height: Math.floor(w * 0.42) }; },
+      aspectRatio: 1.777,
+      disableFlip: false,
+      videoConstraints: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1920 }, height: { ideal: 1080 },
+        advanced: [{ focusMode: "continuous" }]
+      }
+    };
+    await html5Qr.start(cameraTarget, config, (decodedText) => {
+      if (!scanning) return;
+      scanning = false;
+      navigator.vibrate && navigator.vibrate(80);
+      stopScanner().then(async () => {
+        document.querySelectorAll('.laser').forEach(l => l.remove());
+        els.scanHint.textContent = 'แตะปุ่มด้านล่างเพื่อเปิดกล้องแล้วส่องบาร์โค้ดสินค้า';
+        const code = decodedText.trim();
+        const product = await lookupProduct(code);
+        openForm(code, product);
+      });
+    }, () => {});
+  }
+
   els.scanBtn.addEventListener('click', async () => {
     if (scanning) return;
+    els.scanErrorBox.style.display = 'none';
     els.scanHint.textContent = 'กำลังเปิดกล้อง…';
     els.reader.style.display = 'block';
     els.scanIcon.style.display = 'none';
@@ -434,39 +484,24 @@
     laser.className = 'laser';
     els.scanTarget.appendChild(laser);
     try {
-      html5Qr = new Html5Qrcode("reader", {
-        formatsToSupport: [
-          Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8,
-          Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E,
-          Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.CODE_39,
-          Html5QrcodeSupportedFormats.ITF, Html5QrcodeSupportedFormats.QR_CODE
-        ], verbose: false
-      });
-      const config = {
-        fps: 12,
-        qrbox: (vw, vh) => { const m = Math.min(vw, vh); const w = Math.floor(m*0.82); return { width: w, height: Math.floor(w*0.45) }; },
-        aspectRatio: 1.0
-      };
-      await html5Qr.start({ facingMode: "environment" }, config, (decodedText) => {
-        if (!scanning) return;
-        scanning = false;
-        navigator.vibrate && navigator.vibrate(80);
-        stopScanner().then(async () => {
-          laser.remove();
-          els.scanHint.textContent = 'แตะปุ่มด้านล่างเพื่อเปิดกล้องแล้วส่องบาร์โค้ดสินค้า';
-          const code = decodedText.trim();
-          const product = await lookupProduct(code);
-          openForm(code, product);
-        });
-      }, () => {});
+      // Prefer an explicit back-camera deviceId (more reliable on Android than facingMode alone).
+      const backId = await pickBackCameraId();
+      try {
+        await startScanning(backId || { facingMode: { ideal: "environment" } });
+      } catch (innerErr) {
+        // Fallback: some devices reject deviceId/advanced constraints — retry with the simplest config.
+        await startScanning({ facingMode: "environment" });
+      }
       scanning = true;
-      els.scanHint.textContent = 'ส่องกล้องให้บาร์โค้ดอยู่ในกรอบ ห่างสัก 10-15 ซม.';
+      els.scanHint.textContent = 'ส่องกล้องให้บาร์โค้ดอยู่ในกรอบ ให้ชัดและมีแสงพอ ห่างสัก 10-15 ซม.';
     } catch(err){
       laser.remove();
       els.reader.style.display = 'none';
       els.scanIcon.style.display = 'block';
-      els.scanHint.textContent = 'เปิดกล้องไม่สำเร็จ — อาจไม่ได้อนุญาตสิทธิ์กล้อง หรืออุปกรณ์ไม่รองรับ';
-      toast('เปิดกล้องไม่ได้: ' + (err && err.message ? err.message : err), 'err');
+      els.scanHint.textContent = 'แตะปุ่มด้านล่างเพื่อเปิดกล้องแล้วส่องบาร์โค้ดสินค้า';
+      const msg = (err && err.message) ? err.message : String(err);
+      els.scanErrorBox.textContent = 'เปิดกล้องไม่สำเร็จ: ' + msg + ' — ตรวจสอบว่าอนุญาตสิทธิ์กล้องให้เว็บนี้แล้ว (ไอคอนกุญแจ/กล้องข้างช่อง URL) แล้วลองใหม่ หรือใช้ปุ่ม "กรอกบาร์โค้ดเอง" แทน';
+      els.scanErrorBox.style.display = 'block';
     }
   });
 
